@@ -60,7 +60,8 @@ Current is only merged into `getObservations`, not into `getForecasts`. Vector W
 
 Forecast reliability decreases as the selected horizon becomes more distant. Treat the extended outlook as planning guidance and refresh it as departure approaches.
 
-Weather requests time out after 30 seconds. When Vector Weather is restarting it
+Weather requests time out after 30 seconds ("Vector Weather did not answer within
+30 seconds; try again shortly."). When Vector Weather is restarting it
 answers `503` with `{"status":"refreshing"}`; the plugin waits as its
 `Retry-After` asks (at most 15 seconds) and tries once more. If it is still
 refreshing, the error says "Vector Weather is being refreshed and should be back

@@ -497,3 +497,20 @@ test('forecast and current requests carry a timeout signal', async () => {
     assert.equal(c.opts.headers['X-Anchor-Weather-Key'], 'aw_test')
   }
 })
+
+test('a forecast request that times out reports a plain sentence, not the raw TimeoutError', async () => {
+  const { TIMEOUT_MESSAGE } = require('../lib/weather-service')
+  const fetchImpl = async () => {
+    const e = new Error('The operation was aborted due to timeout')
+    e.name = 'TimeoutError'
+    throw e
+  }
+  const svc = createWeatherService({ apiKey: 'aw_test', baseUrl: 'https://example.test', fetchImpl })
+  await assert.rejects(() => svc.getForecasts({ latitude: 49, longitude: -123 }, 'point', {}), (err) => err.message === TIMEOUT_MESSAGE)
+})
+
+test('other network errors are passed through unchanged', async () => {
+  const fetchImpl = async () => { throw new TypeError('fetch failed') }
+  const svc = createWeatherService({ apiKey: 'aw_test', baseUrl: 'https://example.test', fetchImpl })
+  await assert.rejects(() => svc.getForecasts({ latitude: 49, longitude: -123 }, 'point', {}), /fetch failed/)
+})
