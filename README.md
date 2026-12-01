@@ -1,6 +1,6 @@
 # signalk-vector-weather
 
-Signal K plugin that bridges a [Vector Weather](https://anchor-weather.selkietech.ca) account into three Signal K server APIs:
+Signal K plugin that bridges a [Vector Weather](https://vectorweather.ca) account into three Signal K server APIs:
 
 - **Weather API v2** — current conditions and forecasts, so any Weather-API-aware client (Freeboard-SK, etc.) displays Vector Weather data with no client-side code changes.
 - **Resources API (routes)** — any route you send to the boat from Vector Weather's Route Planner ("Send to boat") is synced as a standard `routes`/`waypoints` resource, so Freeboard-SK renders it with no plugin-specific code on its side either.
@@ -8,7 +8,7 @@ Signal K plugin that bridges a [Vector Weather](https://anchor-weather.selkietec
 
 This plugin does not compute anything itself — it's a thin bridge to Vector Weather's own backend.
 
-[Vector Weather](https://anchor-weather.selkietech.ca) is a hyperlocal weather routing and anchoring platform from [Selkie Technologies](https://selkietech.ca). See the user guide in the Vector Weather app for the web product; this repository covers only the Signal K / Freeboard-SK bridge.
+[Vector Weather](https://vectorweather.ca) is a hyperlocal weather routing and anchoring platform from [Selkie Technologies](https://selkietech.ca). See the user guide in the Vector Weather app for the web product; this repository covers only the Signal K / Freeboard-SK bridge.
 
 ## Requirements
 
@@ -34,7 +34,14 @@ Then restart the server and enable the plugin from **Server -> Plugin Config -> 
 2. Create a key, picking the vessel this Signal K server represents — required for route syncing (see below); weather-only use works with an unscoped key too.
 3. Paste the key into the plugin's **Vector Weather API Key** field in Plugin Config and save.
 
-Leave **Base URL** as the default unless you're pointed at a self-hosted or staging Vector Weather instance.
+Leave **Base URL** as the default (`https://vectorweather.ca`) unless you're pointed at a self-hosted or staging Vector Weather instance.
+
+Vector Weather's earlier address, `https://anchor-weather.selkietech.ca` (and its
+`vector-weather.` / `weather-vector.` variants), is still saved in many plugin
+configs because Signal K stores the form's defaults. From 0.4.1 the plugin treats
+those as `https://vectorweather.ca` automatically; you don't need to edit anything.
+Older plugin versions keep working too, because the old address still answers
+`/api/` requests.
 
 The API key is sent only to the configured Vector Weather base URL as the
 `X-Anchor-Weather-Key` request header. Treat it like a password: do not paste it
@@ -52,6 +59,13 @@ Relative humidity is emitted as the SI-correct `outside.relativeHumidity` (0–1
 Current is only merged into `getObservations`, not into `getForecasts`. Vector Weather's current-hazard-service answers a point/time query (not a real forecast series), so folding it into every hourly/daily point would multiply backend calls for what's really a "now" overlay rather than a multi-day forecast — a current/wind field overlay on a chartplotter is inherently live, refreshed as you pan or as time passes, not something you browse three days out.
 
 Forecast reliability decreases as the selected horizon becomes more distant. Treat the extended outlook as planning guidance and refresh it as departure approaches.
+
+Weather requests time out after 30 seconds. When Vector Weather is restarting it
+answers `503` with `{"status":"refreshing"}`; the plugin waits as its
+`Retry-After` asks (at most 15 seconds) and tries once more. If it is still
+refreshing, the error says "Vector Weather is being refreshed and should be back
+within a few minutes" rather than showing the raw response. Current requests
+have the same timeout but no retry, since current is an optional overlay.
 
 Forecast and current responses are cached in the plugin for the configured TTL
 (10 minutes by default). A chartplotter can request fewer points through the
