@@ -2,13 +2,14 @@
 
 All notable changes to this project are documented here. Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.4.1] - unreleased
+## [0.4.1] - 2026-12-01
 
 ### Changed
 
 - Default **Base URL** is now `https://vectorweather.ca`. A saved former Vector Weather address (`https://anchor-weather.selkietech.ca`, `https://vector-weather.selkietech.ca`, `https://weather-vector.selkietech.ca`, any case, trailing slash allowed) is used as `https://vectorweather.ca`; Signal K saves the form defaults, so most installs carry the old one. Self-hosted/staging URLs are unchanged.
 - Weather requests (forecast and current) time out after 30 s, longer than the up-to-20 s hold Vector Weather's front door applies while the app restarts; a forecast timeout reads "Vector Weather did not answer within 30 seconds; try again shortly."
 - A forecast `503` is retried once after `Retry-After` (seconds or HTTP date; default 5 s, at most 15 s). If the answer is still `{"status":"refreshing"}`, the error reads "Vector Weather is being refreshed and should be back within a few minutes; try again shortly." instead of the raw response. Other errors are not retried. Current keeps failing open, without a retry. (#10)
+- CI matrix is Node 22 and 24: Signal K's shared plugin CI refuses Node < 22. `engines` stays `>=18`.
 
 ## [0.4.0] - 2026-10-11
 

@@ -13,6 +13,7 @@ This plugin does not compute anything itself — it's a thin bridge to Vector We
 ## Requirements
 
 - **Node.js 18+** on the SignalK server (this plugin uses the global `fetch` API; no npm dependencies of its own).
+  CI tests on Node 22 and 24 (Linux, macOS, Windows), the versions Signal K's shared plugin CI accepts; Node 18 and 20 are no longer tested.
 - A **Vector Weather account** with an API key (**Account -> API Keys** in the app) — a free account is enough for the weather bridge; route syncing needs a key scoped to a vessel (see Configure, below).
 - **SignalK server with Weather API v2 support**, for the weather bridge. An older server without it fails loudly — the plugin sets a clear plugin error ("Weather API is not available on this server").
 - **A registered Resources API provider** (the standard `@signalk/resources-provider` plugin, enabled by default on most installs), for route syncing and station markers. Missing this fails quietly — the plugin logs `resourcesApi not available on this server` rather than erroring, since it's an optional feature relative to the weather bridge.
