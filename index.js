@@ -4,7 +4,25 @@ const { createStationSync } = require('./lib/station-sync')
 const { createMeteoSync } = require('./lib/meteo-sync')
 const { createPositionSync } = require('./lib/position-sync')
 
-const DEFAULT_BASE_URL = 'https://anchor-weather.selkietech.ca'
+const DEFAULT_BASE_URL = 'https://vectorweather.ca'
+
+// Vector Weather's earlier addresses. Signal K saves the form's defaults into the
+// plugin config, so most installs carry one of these explicitly even though the
+// owner never typed it. They still work (the old hosts keep serving /api/*), but
+// they are swapped for the current address so the plugin stops depending on that
+// passthrough. A self-hosted or staging URL is anything else and is left alone.
+const LEGACY_BASE_URLS = [
+  'https://anchor-weather.selkietech.ca',
+  'https://vector-weather.selkietech.ca',
+  'https://weather-vector.selkietech.ca'
+]
+
+function resolveBaseUrl(configured) {
+  const value = typeof configured === 'string' ? configured.trim() : ''
+  if (!value) return DEFAULT_BASE_URL
+  if (LEGACY_BASE_URLS.includes(value.replace(/\/+$/, '').toLowerCase())) return DEFAULT_BASE_URL
+  return value
+}
 
 const CONFIG_SCHEMA = {
   type: 'object',
@@ -148,7 +166,10 @@ module.exports = function (app) {
           throw new Error('Vector Weather API Key is required — see plugin config.')
         }
 
-        const baseUrl = options.baseUrl || DEFAULT_BASE_URL
+        const baseUrl = resolveBaseUrl(options.baseUrl)
+        if (baseUrl !== options.baseUrl && options.baseUrl) {
+          app.debug(`baseUrl ${options.baseUrl} is a former Vector Weather address; using ${baseUrl}`)
+        }
 
         weatherService = createWeatherService({
           apiKey: options.apiKey,
@@ -246,3 +267,6 @@ module.exports = function (app) {
 
   return plugin
 }
+
+module.exports.resolveBaseUrl = resolveBaseUrl
+module.exports.DEFAULT_BASE_URL = DEFAULT_BASE_URL

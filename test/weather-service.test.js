@@ -378,3 +378,139 @@ test('a 200 response missing the "forecast" envelope is treated as an error, not
 
   await assert.rejects(() => svc.getObservations({ latitude: 0, longitude: 0 }), /missing "forecast"/)
 })
+
+// --- refreshing fallback (503 {"status":"refreshing"}, Retry-After) -----------
+
+const { retryAfterMs, isRefreshingBody, REFRESHING_MESSAGE, MAX_RETRY_WAIT_MS } = require('../lib/weather-service')
+
+// Plays back one response per call, in order.
+function fakeFetchSequence(responses) {
+  const calls = []
+  const impl = async (url, opts) => {
+    calls.push({ url: String(url), opts })
+    const r = responses[Math.min(calls.length - 1, responses.length - 1)]
+    const headers = new Map(Object.entries(r.headers || {}).map(([k, v]) => [k.toLowerCase(), v]))
+    return {
+      ok: r.status >= 200 && r.status < 300,
+      status: r.status,
+      headers: { get: (k) => (headers.has(k.toLowerCase()) ? headers.get(k.toLowerCase()) : null) },
+      json: async () => r.body,
+      text: async () => (typeof r.body === 'string' ? r.body : JSON.stringify(r.body))
+    }
+  }
+  impl.calls = calls
+  return impl
+}
+
+const REFRESHING = { status: 503, body: { status: 'refreshing' }, headers: { 'Retry-After': '10' } }
+const FORECAST_OK = { status: 200, body: { ok: true, forecast: SAMPLE_FORECAST } }
+
+test('retryAfterMs: seconds, HTTP date, missing/garbage default, and the cap', () => {
+  const now = Date.parse('2026-12-01T12:00:00Z')
+  assert.equal(retryAfterMs('10', now), 10_000)
+  assert.equal(retryAfterMs('0', now), 0)
+  assert.equal(retryAfterMs('Tue, 01 Dec 2026 12:00:07 GMT', now), 7_000)
+  assert.equal(retryAfterMs('Tue, 01 Dec 2026 11:59:00 GMT', now), 0) // already past
+  assert.equal(retryAfterMs(null, now), 5_000)
+  assert.equal(retryAfterMs('soon', now), 5_000)
+  assert.equal(retryAfterMs('3600', now), MAX_RETRY_WAIT_MS)
+})
+
+test('isRefreshingBody recognises only {"status":"refreshing"}', () => {
+  assert.equal(isRefreshingBody('{"status":"refreshing"}'), true)
+  assert.equal(isRefreshingBody('{"detail":"upstream unavailable"}'), false)
+  assert.equal(isRefreshingBody('<html>503</html>'), false)
+  assert.equal(isRefreshingBody('null'), false)
+})
+
+test('a 503 "refreshing" is retried once after Retry-After, and the retry result is used', async () => {
+  const fetchImpl = fakeFetchSequence([REFRESHING, FORECAST_OK, { status: 200, body: { ok: true, current: null } }])
+  const waits = []
+  const svc = createWeatherService({
+    apiKey: 'aw_test', baseUrl: 'https://example.test', fetchImpl, now: () => SAMPLE_NOW,
+    sleep: async (ms) => { waits.push(ms) }
+  })
+  const out = await svc.getForecasts({ latitude: 49, longitude: -123 }, 'point', { maxCount: 2 })
+  assert.equal(out.length, 2)
+  assert.deepEqual(waits, [10_000])
+  const forecastCalls = fetchImpl.calls.filter((c) => c.url.includes('/api/signalk/forecast'))
+  assert.equal(forecastCalls.length, 2)
+})
+
+test('still refreshing after the one retry -> a plain "being refreshed" error, not a raw 503 body', async () => {
+  const fetchImpl = fakeFetchSequence([REFRESHING, REFRESHING, REFRESHING])
+  const waits = []
+  const svc = createWeatherService({
+    apiKey: 'aw_test', baseUrl: 'https://example.test', fetchImpl,
+    sleep: async (ms) => { waits.push(ms) }
+  })
+  await assert.rejects(
+    () => svc.getForecasts({ latitude: 49, longitude: -123 }, 'point', {}),
+    (err) => err.message === REFRESHING_MESSAGE
+  )
+  assert.equal(fetchImpl.calls.length, 2, 'exactly one retry')
+  assert.equal(waits.length, 1)
+})
+
+test('a huge Retry-After is capped so a chart plotter is not held for minutes', async () => {
+  const fetchImpl = fakeFetchSequence([{ ...REFRESHING, headers: { 'Retry-After': '600' } }, FORECAST_OK])
+  const waits = []
+  const svc = createWeatherService({
+    apiKey: 'aw_test', baseUrl: 'https://example.test', fetchImpl, now: () => SAMPLE_NOW,
+    sleep: async (ms) => { waits.push(ms) }
+  })
+  await svc.getForecasts({ latitude: 49, longitude: -123 }, 'daily', {})
+  assert.deepEqual(waits, [MAX_RETRY_WAIT_MS])
+})
+
+test("a backend 503 with its own detail is retried once, then reported with that detail (not as 'refreshing')", async () => {
+  const backend503 = { status: 503, body: { detail: 'Forecast upstream unavailable' } }
+  const fetchImpl = fakeFetchSequence([backend503, backend503])
+  const svc = createWeatherService({
+    apiKey: 'aw_test', baseUrl: 'https://example.test', fetchImpl, sleep: async () => {}
+  })
+  await assert.rejects(
+    () => svc.getForecasts({ latitude: 49, longitude: -123 }, 'point', {}),
+    /forecast request failed: 503 .*Forecast upstream unavailable/
+  )
+  assert.equal(fetchImpl.calls.length, 2)
+})
+
+test('other errors (401, 500) are not retried', async () => {
+  for (const status of [401, 500]) {
+    const fetchImpl = fakeFetchSequence([{ status, body: { detail: 'x' } }])
+    const svc = createWeatherService({
+      apiKey: 'aw_test', baseUrl: 'https://example.test', fetchImpl, sleep: async () => { throw new Error('must not wait') }
+    })
+    await assert.rejects(() => svc.getForecasts({ latitude: 49, longitude: -123 }, 'point', {}), new RegExp(String(status)))
+    assert.equal(fetchImpl.calls.length, 1, `status ${status}`)
+  }
+})
+
+test('forecast and current requests carry a timeout signal', async () => {
+  const fetchImpl = fakeFetchSequence([FORECAST_OK, { status: 200, body: { ok: true, current: null } }])
+  const svc = createWeatherService({ apiKey: 'aw_test', baseUrl: 'https://example.test', fetchImpl, now: () => SAMPLE_NOW })
+  await svc.getObservations({ latitude: 49, longitude: -123 })
+  assert.equal(fetchImpl.calls.length, 2)
+  for (const c of fetchImpl.calls) {
+    assert.ok(c.opts.signal, `no timeout signal on ${c.url}`)
+    assert.equal(c.opts.headers['X-Anchor-Weather-Key'], 'aw_test')
+  }
+})
+
+test('a forecast request that times out reports a plain sentence, not the raw TimeoutError', async () => {
+  const { TIMEOUT_MESSAGE } = require('../lib/weather-service')
+  const fetchImpl = async () => {
+    const e = new Error('The operation was aborted due to timeout')
+    e.name = 'TimeoutError'
+    throw e
+  }
+  const svc = createWeatherService({ apiKey: 'aw_test', baseUrl: 'https://example.test', fetchImpl })
+  await assert.rejects(() => svc.getForecasts({ latitude: 49, longitude: -123 }, 'point', {}), (err) => err.message === TIMEOUT_MESSAGE)
+})
+
+test('other network errors are passed through unchanged', async () => {
+  const fetchImpl = async () => { throw new TypeError('fetch failed') }
+  const svc = createWeatherService({ apiKey: 'aw_test', baseUrl: 'https://example.test', fetchImpl })
+  await assert.rejects(() => svc.getForecasts({ latitude: 49, longitude: -123 }, 'point', {}), /fetch failed/)
+})
