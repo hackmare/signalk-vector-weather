@@ -1,10 +1,11 @@
 {
   "name": "signalk-vector-weather",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Vector Weather forecast provider for Signal K Server",
   "main": "index.js",
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "coverage": "node --experimental-test-coverage --test-coverage-include=index.js --test-coverage-include=lib/*.js --test-coverage-lines=85 --test"
   },
   "license": "MIT",
   "author": "Morgane Oger",
@@ -30,6 +31,6 @@
     "signalk-category-chart-plotters"
   ],
   "engines": {
-    "node": ">=18"
+    "node": ">=22.12"
   }
 }

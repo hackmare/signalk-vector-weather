@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.0]
+
+- Report forecast retrieval and cache age, route, station and meteo sync results, and the pending track upload count in the plugin status.
+- Cancel outstanding requests when the plugin stops, prevent overlapping background syncs, and bound station and route HTTP requests to 30 seconds.
+- Retain unsent track fixes during shutdown and reject out-of-range vessel coordinates.
+
 ## [0.4.1] - 2026-12-01
 
 ### Changed
