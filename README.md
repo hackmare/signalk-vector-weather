@@ -166,3 +166,13 @@ Confirm npm has the intended release with `npm view signalk-vector-weather
 version dist-tags`. The App Store refreshes its npm listing automatically.
 Do not depend on `install`, `preinstall`, or `postinstall` scripts: Signal K's
 App Store does not run them, so the npm tarball must already be ready to use.
+
+
+### Connection status
+
+The Vector Weather plugin status reports weather retrieval or cache age, route,
+station and meteo synchronization results, and the number of queued track fixes
+when tracking is enabled. A failed synchronization preserves previously synced
+resources. Background requests are bounded to 30 seconds and cancelled when
+the plugin stops. A previously started local resource operation may still finish.
+Track recording remains opt-in.

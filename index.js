@@ -150,6 +150,7 @@ module.exports = function (app) {
   let stationSync = null
   let meteoSync = null
   let positionSync = null
+  let lifetime = null
 
   const plugin = {
     id: 'signalk-vector-weather',
@@ -166,6 +167,15 @@ module.exports = function (app) {
           throw new Error('Vector Weather API Key is required — see plugin config.')
         }
 
+        if (lifetime) plugin.stop()
+        const current = new AbortController()
+        lifetime = current
+        const states = new Map()
+        const report = name => state => {
+          if (lifetime !== current || current.signal.aborted) return
+          states.set(name, state)
+          app.setPluginStatus([...states].map(([key, value]) => key + ": " + value).join(" · "))
+        }
         const baseUrl = resolveBaseUrl(options.baseUrl)
         if (baseUrl !== options.baseUrl && options.baseUrl) {
           app.debug(`baseUrl ${options.baseUrl} is a former Vector Weather address; using ${baseUrl}`)
@@ -175,16 +185,30 @@ module.exports = function (app) {
           apiKey: options.apiKey,
           baseUrl,
           cacheTTLMinutes: options.cacheTTLMinutes,
-          log: app.debug
+          log: app.debug,
+          signal: current.signal,
+          report: report("Weather")
         })
 
+        const service = weatherService
+        async function weather(method, ...args) {
+          current.signal.throwIfAborted()
+          try {
+            const data = await service[method](...args)
+            current.signal.throwIfAborted()
+            return data
+          } catch (error) {
+            report("Weather")("request failed")
+            throw error
+          }
+        }
         app.registerWeatherProvider({
           name: 'Vector Weather',
           methods: {
             pluginId: plugin.id,
-            getObservations: (position, opts) => weatherService.getObservations(position, opts),
-            getForecasts: (position, type, opts) => weatherService.getForecasts(position, type, opts),
-            getWarnings: (position) => weatherService.getWarnings(position)
+            getObservations: (position, opts) => weather("getObservations", position, opts),
+            getForecasts: (position, type, opts) => weather("getForecasts", position, type, opts),
+            getWarnings: (position) => weather("getWarnings", position)
           }
         })
 
@@ -193,7 +217,8 @@ module.exports = function (app) {
             apiKey: options.apiKey,
             baseUrl,
             app,
-            log: app.debug
+            log: app.debug,
+            report: report("Routes")
           })
           routeSync.start(options.routeSyncIntervalMinutes)
         }
@@ -204,6 +229,7 @@ module.exports = function (app) {
             baseUrl,
             app,
             log: app.debug,
+            report: report("Stations"),
             radiusNm: options.stationSyncRadiusNm,
             limit: options.stationSyncLimit
           })
@@ -217,6 +243,7 @@ module.exports = function (app) {
             app,
             pluginId: plugin.id,
             log: app.debug,
+            report: report("Meteo"),
             radiusNm: options.meteoSyncRadiusNm,
             limit: options.meteoSyncLimit,
             skipStationsWithoutLiveObs: options.meteoSkipStationsWithoutLiveObs
@@ -231,6 +258,7 @@ module.exports = function (app) {
             app,
             log: app.debug,
             // The 409 "no vessel" message needs to reach the owner, not just debug output.
+            report: report("Track"),
             warn: typeof app.error === 'function' ? app.error : app.debug
           })
           positionSync.start(options.trackIntervalSeconds)
@@ -238,12 +266,15 @@ module.exports = function (app) {
 
         app.setPluginStatus('Started')
       } catch (err) {
+        if (lifetime) plugin.stop()
         app.setPluginError(err.message)
         app.error(err.stack || err.message)
       }
     },
 
     stop() {
+      lifetime?.abort()
+      lifetime = null
       weatherService = null
       if (routeSync) {
         routeSync.stop()
