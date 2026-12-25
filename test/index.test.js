@@ -33,7 +33,7 @@ test('schema requires an API key and defaults baseUrl/cacheTTLMinutes/route+stat
   const plugin = createPlugin(fakeApp())
   const schema = plugin.schema()
   assert.deepEqual(schema.required, ['apiKey'])
-  assert.equal(schema.properties.baseUrl.default, 'https://anchor-weather.selkietech.ca')
+  assert.equal(schema.properties.baseUrl.default, 'https://vectorweather.ca')
   assert.equal(schema.properties.cacheTTLMinutes.default, 10)
   assert.equal(schema.properties.enableRouteSync.default, true)
   assert.equal(schema.properties.routeSyncIntervalMinutes.default, 15)
@@ -168,4 +168,60 @@ test('stop() sets plugin status to Stopped', () => {
   plugin.start({ apiKey: 'aw_test123' })
   plugin.stop()
   assert.equal(app._calls.status[app._calls.status.length - 1], 'Stopped')
+})
+
+test('resolveBaseUrl: empty or missing config uses https://vectorweather.ca', () => {
+  const { resolveBaseUrl } = createPlugin
+  assert.equal(resolveBaseUrl(undefined), 'https://vectorweather.ca')
+  assert.equal(resolveBaseUrl(''), 'https://vectorweather.ca')
+  assert.equal(resolveBaseUrl('   '), 'https://vectorweather.ca')
+})
+
+test('resolveBaseUrl: a saved former Vector Weather address is swapped for the current one', () => {
+  const { resolveBaseUrl } = createPlugin
+  for (const old of [
+    'https://anchor-weather.selkietech.ca',
+    'https://anchor-weather.selkietech.ca/',
+    'HTTPS://Anchor-Weather.SelkieTech.ca',
+    ' https://vector-weather.selkietech.ca ',
+    'https://weather-vector.selkietech.ca'
+  ]) {
+    assert.equal(resolveBaseUrl(old), 'https://vectorweather.ca', old)
+  }
+})
+
+test('resolveBaseUrl: a self-hosted or staging address is left alone', () => {
+  const { resolveBaseUrl } = createPlugin
+  assert.equal(resolveBaseUrl('https://staging.example.org'), 'https://staging.example.org')
+  assert.equal(resolveBaseUrl('http://192.168.1.20:8000'), 'http://192.168.1.20:8000')
+  // Only exact former hosts are swapped, not anything that merely contains one.
+  assert.equal(
+    resolveBaseUrl('https://anchor-weather.selkietech.ca.example.org'),
+    'https://anchor-weather.selkietech.ca.example.org'
+  )
+})
+
+test('start() with a saved old address sends requests to https://vectorweather.ca', async () => {
+  const app = fakeApp()
+  const plugin = createPlugin(app)
+  const urls = []
+  const originalFetch = global.fetch
+  global.fetch = async (url) => {
+    urls.push(String(url))
+    return { ok: true, status: 200, json: async () => ({ ok: true, forecast: { current: null } }), text: async () => '' }
+  }
+  try {
+    plugin.start({
+      apiKey: 'k',
+      baseUrl: 'https://anchor-weather.selkietech.ca',
+      enableRouteSync: false,
+      enableStationSync: false
+    })
+    await app._registeredProvider.methods.getObservations({ latitude: 49.1, longitude: -123.5 })
+  } finally {
+    global.fetch = originalFetch
+    plugin.stop()
+  }
+  assert.ok(urls.length > 0)
+  for (const u of urls) assert.ok(u.startsWith('https://vectorweather.ca/api/'), u)
 })

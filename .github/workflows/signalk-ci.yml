@@ -8,8 +8,8 @@
 #
 # Auto-runs on push/PR with sensible defaults. armv7/Cerbo GX and the
 # Signal K integration test are opt-in via the manual (workflow_dispatch)
-# trigger. Node matrix here is widened to match this plugin's engines
-# (node >=18); trim to the Signal K default ["22","24"] if desired.
+# trigger. Node matrix is the Signal K default ["22","24"]: the shared
+# workflow refuses Node < 22 since late 2026 (package engines still say >=18).
 # ─────────────────────────────────────────────────────────────
 
 name: SignalK Plugin CI
@@ -72,7 +72,7 @@ jobs:
     with:
       test-command: npm test
       build-command: npm run build --if-present
-      node-versions: '["18", "20", "22", "24"]'
+      node-versions: '["22", "24"]'
       enable-armv7: false
       enable-signalk-integration: false
       signalk-server-versions: '["latest"]'
